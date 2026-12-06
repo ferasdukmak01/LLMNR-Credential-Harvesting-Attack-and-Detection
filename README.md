@@ -1,12 +1,14 @@
 # 🛡️ LLMNR Credential Harvesting: Attack and Detection
 
-> All activity performed in an isolated, controlled environment with no connection to production or external networks.
+> All activity was performed in an isolated, controlled environment with no connection to production or external networks.
 
 ## Overview
 
 A full purple team exercise against a Windows Active Directory environment. I run an LLMNR and NBT-NS poisoning attack with Responder, capture a Windows password hash, detect it from the defender side with Sysmon and Splunk, and remediate it at the source.
 
 LLMNR and NBT-NS are legacy name resolution protocols that Windows still enables by default. When DNS cannot resolve a name, a host broadcasts the request to the whole network, and any machine can answer. An attacker on the same segment answers first, impersonates the host, and collects the victim's NTLMv2 hash. It is one of the most common findings on real internal network assessments, which makes detecting and shutting it down a core blue team skill.
+
+The whole stack runs on deliberately lean hardware, which forces the same telemetry tradeoffs a real team makes under budget.
 
 ## Results
 
@@ -65,7 +67,7 @@ My Sysmon logs were not reaching Splunk, zero events. An AI gave me three permis
 ## Key takeaways
 
 - **You can only detect what you log.** My first detection searched for the network connection event and returned nothing, because the Sysmon config had filtered that event out. The telemetry you collect decides what is even possible to catch.
-- **Attacking first sharpens the detection.** Running the Responder attack showed exactly which artifact to hunt in Splunk. You detect best what you have already executed.
+- **Attacking first sharpens the detection.** Running the Responder attack showed exactly which artifact to hunt for in Splunk. You detect best what you have already executed.
 - **Catching it is not fixing it.** The durable answer to LLMNR poisoning is turning the protocol off, not writing a better search. Detection tells you it happened; prevention means it cannot.
 
 ## What I'd improve
