@@ -1,8 +1,6 @@
 # LLMNR-Credential-Harvesting-Attack-and-Detection
 LLMNR poisoning attack and detection with Responder, Sysmon, and Splunk.
 
-# LLMNR Credential Harvesting: Attack and Detection
-
 A self-contained purple team project. I poison name resolution with Responder, steal a Windows password hash, then detect it with Sysmon and Splunk. Built and tested in a home SOC running on 8GB of RAM.
 
 ## The attack in one line
