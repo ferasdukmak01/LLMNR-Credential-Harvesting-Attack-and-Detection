@@ -1,5 +1,4 @@
 # 🛡️ LLMNR Credential Harvesting: Attack and Detection
-LLMNR poisoning attack and detection with Responder, Sysmon, and Splunk.
 
 > **Portfolio project.** Built and tested in an isolated home SOC running on 8GB of RAM. Every attack runs against virtual machines I own, on a segmented network that never touches production or a home network.
 
@@ -11,16 +10,17 @@ LLMNR and NBT-NS are legacy name resolution protocols that Windows still enables
 
 **Why I built this:** detection engineering, SIEM experience, and endpoint telemetry appear in almost every SOC analyst job description I reviewed. I wanted proof that I can run an attack and build the detection for it end to end, on hardware most people would say is too small to try.
 
-## Key findings
+## Results
 
-| Rating | Finding |
-|--------|---------|
-| 🔴 Critical | LLMNR and NBT-NS are enabled, letting an attacker on the network harvest credentials with no exploit required |
-| 🟠 High | The captured NTLMv2 hash can be cracked offline or relayed to authenticate as the victim |
-| 🟡 Medium | The default Sysmon config filtered the network connection event, so the first detection missed and fell back to a weaker signal |
-| 🟢 Low | The attack only works from the local segment, which an isolated network already limits |
+| Stage | Outcome |
+|-------|---------|
+| Attack | Captured an NTLMv2 password hash from the Windows Server using protocol abuse alone, no exploit or malware |
+| Impact | The hash can be cracked offline or relayed to authenticate as the user |
+| Detection | Sysmon logged the attack and a saved Splunk alert fired on it |
+| Detection gap | The default Sysmon config filtered the event I wanted, so the alert fell back to a known bait name |
+| Technique | MITRE ATT&CK T1557.001, LLMNR/NBT-NS Poisoning |
 
-**Top priority:** disable LLMNR and NBT-NS. It costs nothing, needs no new tooling, and removes the attack entirely instead of just detecting it.
+**Top fix:** disable LLMNR and NBT-NS. It removes the attack at the source, costs nothing, and needs no new tooling.
 
 ## Architecture
 
@@ -55,15 +55,18 @@ Solid arrows are the attack path. Dotted arrows are the detection path. Everythi
 | [remediation/disable-llmnr-nbtns.ps1](remediation/disable-llmnr-nbtns.ps1) | PowerShell that disables LLMNR and NBT-NS, the real fix |
 | `screenshots/` | Evidence: the captured hash, the Splunk hit, the event volume after the pipeline fix |
 
-## Frameworks used
+## MITRE ATT&CK
 
-- **MITRE ATT&CK:** T1557.001, Adversary-in-the-Middle, LLMNR/NBT-NS Poisoning and SMB Relay (Credential Access)
-- **NIST CSF 2.0:** mapped to the Detect function, turning raw endpoint telemetry into an alert
+T1557.001, Adversary-in-the-Middle, LLMNR/NBT-NS Poisoning and SMB Relay (Credential Access).
+
+## AI error: where AI got it wrong
+
+My Sysmon logs were not reaching Splunk, zero events. An AI gave me three permission fixes. All three failed. The real problem was not permissions, it was the account the Splunk service ran under. I changed the service identity and 18,618 events poured in. Lesson logged: AI kept fixing the wrong layer.
 
 ## What I learned
 
 - **You can only detect what you log.** My first detection searched for the network connection event and returned nothing, because the Sysmon config had filtered that event out. The telemetry you collect decides what is even possible to catch.
-- **The pipeline fails silently.** Sysmon was generating thousands of events, but zero reached Splunk until I changed the account the Splunk service ran under. A SIEM with no data looks exactly like a quiet network, which is the dangerous part. After the fix, 18,618 events landed at once.
+- **Running the attack taught the detection.** Doing the Responder attack myself showed exactly which artifact to hunt for in Splunk. You detect best what you have already broken.
 - **Catching it is not fixing it.** The durable answer to LLMNR poisoning is turning the protocol off, not writing a better search. Detection tells you it happened; prevention means it cannot.
 
 ## What I'd improve
