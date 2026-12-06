@@ -1,6 +1,6 @@
 # LLMNR Credential Harvesting: Detection Write-Up
 
-**Author:** Feras D | **Environment:** isolated Windows AD test environment | **Date:** December 6, 2026
+**Author:** Feras D | **Environment:** isolated Windows AD test environment | **Date:** December 2026
 
 ## Summary
 
@@ -8,7 +8,7 @@ I ran an LLMNR and NBT-NS poisoning attack against a Windows Server, captured a 
 
 ## What happened
 
-With Responder running on a Kali machine, I made the Windows Server look up a share name that does not exist. DNS had no answer, so Windows broadcast the request to the whole network. Responder answered first, posed as that host, and the server authenticated to it, handing over its NTLMv2 password hash. That hash can be cracked offline or relayed to log in as the user.
+With Responder running on a Kali machine, I made the Windows Server look up a share name that does not exist. DNS had no answer, so Windows broadcast the request to the whole network. Responder answered first, posed as that host, and the server authenticated to it, handing over the user's NTLMv2 password hash. That hash can be cracked offline or relayed to log in as the user.
 
 ## How it was detected
 
