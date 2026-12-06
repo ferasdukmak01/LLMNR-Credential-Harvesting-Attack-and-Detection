@@ -1,102 +1,78 @@
-# LLMNR-Credential-Harvesting-Attack-and-Detection
+# 🛡️ LLMNR Credential Harvesting: Attack and Detection
 LLMNR poisoning attack and detection with Responder, Sysmon, and Splunk.
 
-A self-contained purple team project. I poison name resolution with Responder, steal a Windows password hash, then detect it with Sysmon and Splunk. Built and tested in a home SOC running on 8GB of RAM.
+> **Portfolio project.** Built and tested in an isolated home SOC running on 8GB of RAM. Every attack runs against virtual machines I own, on a segmented network that never touches production or a home network.
 
-## The attack in one line
+## Overview
 
-When DNS cannot answer, Windows asks the whole network "who is this host?" Responder lies, says "me," and walks away with the password hash.
+A full purple team exercise against a Windows environment. I run an LLMNR and NBT-NS poisoning attack with Responder, capture a Windows password hash, then detect it from the defender side with Sysmon and Splunk and remediate it at the source.
 
-## Environment
+LLMNR and NBT-NS are legacy name resolution protocols that Windows still enables by default. When DNS cannot resolve a name, a host broadcasts the request to the whole network, and any machine can answer. An attacker on the same segment answers first, impersonates the host, and collects the victim's NTLMv2 hash. It is one of the most common findings on real internal network assessments, which makes detecting and shutting it down a core blue team skill.
 
-Everything runs in an isolated VMware NAT network. Nothing touches the home network.
+**Why I built this:** detection engineering, SIEM experience, and endpoint telemetry appear in almost every SOC analyst job description I reviewed. I wanted proof that I can run an attack and build the detection for it end to end, on hardware most people would say is too small to try.
 
-| Role | System | Address |
-|------|--------|---------|
-| Attacker | Kali Linux | 192.168.21.131 |
-| Target | Windows Server 2022 | 192.168.21.134 |
-| Telemetry | Sysmon (SwiftOnSecurity config) | on the target |
-| SIEM | Splunk Enterprise | local |
-| Network | VMware NAT, isolated | 192.168.21.0/24 |
+## Key findings
 
-Host machine: 8GB of RAM.
+| Rating | Finding |
+|--------|---------|
+| 🔴 Critical | LLMNR and NBT-NS are enabled, letting an attacker on the network harvest credentials with no exploit required |
+| 🟠 High | The captured NTLMv2 hash can be cracked offline or relayed to authenticate as the victim |
+| 🟡 Medium | The default Sysmon config filtered the network connection event, so the first detection missed and fell back to a weaker signal |
+| 🟢 Low | The attack only works from the local segment, which an isolated network already limits |
 
-## The attack
+**Top priority:** disable LLMNR and NBT-NS. It costs nothing, needs no new tooling, and removes the attack entirely instead of just detecting it.
 
-1. Start Responder on Kali to listen for and poison name resolution:
-```
-   sudo responder -I eth0
-```
-2. On the Windows Server, trigger a lookup for a name that does not exist, for example browsing to a share that was never created:
-```
-   \\fileshare01
-```
-3. DNS has no record, so Windows broadcasts over LLMNR and NBT-NS asking who owns that name.
-4. Responder answers, claims to be that host, and the server authenticates to it. Responder captures the NTLMv2 hash:
-```
-   [SMB] NTLMv2-SSP Hash : ...
-```
+## Architecture
 
-The hash can be cracked offline or relayed. The victim saw nothing but a folder that failed to open.
+```mermaid
+flowchart LR
+    KALI["Kali + Responder<br/>192.168.21.131"]
+    WS["Windows Server 2022<br/>192.168.21.134"]
+    CAST{{"LLMNR / NBT-NS broadcast"}}
+    LOOT[("Harvested NTLMv2 hash")]
+    SYS["Sysmon telemetry"]
+    SPL["Splunk SIEM"]
+    ANALYST(("SOC analyst"))
 
-## The detection
+    WS -->|"1. looks up a name that does not exist"| CAST
+    CAST -->|"2. Responder answers: that host is me"| KALI
+    WS -->|"3. authenticates to the attacker"| KALI
+    KALI -->|"4. captures the hash"| LOOT
 
-Sysmon recorded the server reaching for the fake name. The search that surfaced it, saved as an alert:
-
-```
-index=main source="WinEventLog:Microsoft-Windows-Sysmon/Operational" (wpad OR fileshare01)
-| stats count by Computer, _time
+    WS -.->|"Sysmon logs the fake lookup"| SYS
+    SYS -.-> SPL
+    SPL -.->|"detection alert"| ANALYST
 ```
 
-Honest limitation: matching on a known bait name only catches names I already know. A durable version keys on the behavior, a host answering name queries it should not, rather than a string I picked.
+Solid arrows are the attack path. Dotted arrows are the detection path. Everything runs inside one isolated VMware NAT network, 192.168.21.0/24.
 
-## AI error worth logging
+## Project structure
 
-While wiring Sysmon into Splunk, no events arrived at all. Zero.
+| File | What it shows |
+|------|---------------|
+| `README.md` | This overview |
+| [detections/llmnr_poisoning.spl](detections/llmnr_poisoning.spl) | The Splunk search behind the alert, with its known limitation documented |
+| [remediation/disable-llmnr-nbtns.ps1](remediation/disable-llmnr-nbtns.ps1) | PowerShell that disables LLMNR and NBT-NS, the real fix |
+| `screenshots/` | Evidence: the captured hash, the Splunk hit, the event volume after the pipeline fix |
 
-I used an AI to work the access error in the Splunk logs. It gave me three fixes: two ways to add the Splunk service account to a group, and one to grant the event channel access by hand. All three failed.
+## Frameworks used
 
-The real cause was not permissions on the account. It was which account the Splunk service ran under. The service identity could not read the Sysmon channel. Switching the service to run as LocalSystem fixed it:
+- **MITRE ATT&CK:** T1557.001, Adversary-in-the-Middle, LLMNR/NBT-NS Poisoning and SMB Relay (Credential Access)
+- **NIST CSF 2.0:** mapped to the Detect function, turning raw endpoint telemetry into an alert
 
-```
-sc.exe config Splunkd obj= LocalSystem
-```
+## What I learned
 
-After a restart, 18,618 Sysmon events landed. The lesson: the AI kept patching the permission layer when the answer was the service identity. Verify what you actually collect before you trust any query.
+- **You can only detect what you log.** My first detection searched for the network connection event and returned nothing, because the Sysmon config had filtered that event out. The telemetry you collect decides what is even possible to catch.
+- **The pipeline fails silently.** Sysmon was generating thousands of events, but zero reached Splunk until I changed the account the Splunk service ran under. A SIEM with no data looks exactly like a quiet network, which is the dangerous part. After the fix, 18,618 events landed at once.
+- **Catching it is not fixing it.** The durable answer to LLMNR poisoning is turning the protocol off, not writing a better search. Detection tells you it happened; prevention means it cannot.
 
-## Remediation
+## What I'd improve
 
-Remove the protocols the attack depends on. Run in an elevated PowerShell:
+- Tune the Sysmon config to log the network connection event, so the detection keys on attacker behavior instead of a bait name I already know
+- Disable LLMNR and NBT-NS and enforce SMB signing, then re-run the attack to prove it yields nothing (script included in `remediation/`)
+- Add an LLMNR canary that probes for a name that should never resolve and alerts if anything answers, a detection that needs no prior knowledge of the attacker's bait
+- Extend the chain to SMB relay with ntlmrelayx and build the matching detection
 
-```powershell
-# Disable LLMNR
-$dnsClient = "HKLM:\Software\Policies\Microsoft\Windows NT\DNSClient"
-New-Item -Path $dnsClient -Force | Out-Null
-Set-ItemProperty -Path $dnsClient -Name "EnableMulticast" -Value 0 -Type DWord
+## Tools
 
-# Disable NBT-NS on every adapter
-$interfaces = "HKLM:\SYSTEM\CurrentControlSet\Services\NetBT\Parameters\Interfaces"
-Get-ChildItem $interfaces | ForEach-Object {
-    Set-ItemProperty -Path $_.PSPath -Name "NetbiosOptions" -Value 2
-}
-```
-
-Also enforce SMB signing so captured hashes cannot be relayed. With both protocols off, there is no broadcast for an attacker to answer.
-
-## What I would change next
-
-Catching it is good, preventing it is better. Disabling LLMNR is the real fix and costs nothing. I would also tune the Sysmon config, which had filtered out the network connection event I wanted, so the detection would not depend on knowing the bait name in advance. Both fit the 8GB budget.
-
-## Skills demonstrated
-
-- Purple teaming: running the attack and the detection end to end
-- LLMNR and NBT-NS poisoning with Responder
-- NTLMv2 and the mechanics of hash capture
-- Sysmon telemetry and endpoint logging
-- Splunk search and alert creation
-- Root cause troubleshooting of a logging pipeline
-- Building and detecting inside an 8GB constraint
-
-## Key takeaway
-
-You can only detect what you log.
+Kali Linux · Responder · Windows Server 2022 · Sysmon · Splunk Enterprise · VMware · MITRE ATT&CK
