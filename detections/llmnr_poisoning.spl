@@ -1,0 +1,11 @@
+# LLMNR / NBT-NS poisoning detection
+# Fires when the target reaches for a name that should never resolve,
+# which is the fingerprint of a poisoning attempt answered by an attacker.
+#
+# Limitation: matching known bait names (wpad, fileshare01) only catches
+# names you already know. A durable version keys on the behavior, not the
+# string, which means tuning Sysmon to log the network connection event.
+
+index=main source="WinEventLog:Microsoft-Windows-Sysmon/Operational" (wpad OR fileshare01)
+| stats count by Computer, _time
+| sort - _time
