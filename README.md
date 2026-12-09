@@ -52,11 +52,11 @@ Solid arrows are the attack path. Dotted arrows are the detection path. The enti
 | File | What it shows |
 |------|---------------|
 | `README.md` | This overview |
+| [docs/write-up.md](docs/write-up.md) | One-page walkthrough of the attack and the detection |
 | [detections/llmnr_poisoning.spl](detections/llmnr_poisoning.spl) | The Splunk search behind the alert, with its known limitation documented |
 | [remediation/disable-llmnr-nbtns.ps1](remediation/disable-llmnr-nbtns.ps1) | PowerShell that disables LLMNR and NBT-NS, the real fix |
 | `Attack.png`and `SplunkCatch.png` | Evidence: the captured hash, the Splunk hit, the event volume after the pipeline fix |
 | [incident-report/incident-report.md](incident-report/incident-report.md) | Incident report for the LLMNR attack: detection, analysis, and response plan |
-| [docs/write-up.md](docs/write-up.md) | One-page walkthrough of the attack and the detection |
 
 ## MITRE ATT&CK
 
